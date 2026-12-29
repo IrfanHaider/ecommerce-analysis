@@ -1,0 +1,24 @@
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Data files (too large for GitHub)
+data/raw/
+data/clean/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Streamlit secrets (keep out of git)
+.streamlit/secrets.toml
+
+# OS
+.DS_Store
+Thumbs.db
