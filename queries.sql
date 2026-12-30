@@ -34,8 +34,8 @@ SELECT
     COUNT(DISTINCT customer_id) AS customers,
     COUNT(DISTINCT invoice)     AS orders,
     ROUND(SUM(total_price)::numeric, 2) AS revenue,
-    ROUND(100.0 * SUM(total_price) /
-          SUM(SUM(total_price)) OVER (), 2) AS revenue_pct
+    ROUND((100.0 * SUM(total_price) /
+          SUM(SUM(total_price)) OVER ())::numeric, 2) AS revenue_pct
 FROM orders_clean
 GROUP BY country
 ORDER BY revenue DESC

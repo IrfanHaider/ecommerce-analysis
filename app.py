@@ -22,11 +22,13 @@ st.set_page_config(
 def load_data():
     orders_path = Path("data/clean/orders_clean.csv")
     rfm_path    = Path("data/clean/rfm_segments.csv")
+    churn_path  = Path("data/clean/churn_predictions.csv")
 
     if orders_path.exists() and rfm_path.exists():
         orders = pd.read_csv(orders_path, parse_dates=["invoicedate"])
         rfm    = pd.read_csv(rfm_path)
-        return orders, rfm, False
+        churn  = pd.read_csv(churn_path) if churn_path.exists() else None
+        return orders, rfm, churn, False
 
     # ── Demo data for cloud deployment ──────────────────────────────────────
     np.random.seed(42)
@@ -86,9 +88,15 @@ def load_data():
         else:                               return "Needs Attention"
 
     rfm["segment"] = rfm.apply(seg, axis=1)
-    return orders, rfm, True
+    rfm["churn_probability"] = np.random.beta(2, 5, len(rfm)).round(3)
+    rfm["churn_risk"] = pd.cut(
+        rfm["churn_probability"],
+        bins=[0, 0.3, 0.6, 1.0],
+        labels=["Low Risk", "Medium Risk", "High Risk"]
+    )
+    return orders, rfm, None, True
 
-orders, rfm, is_demo = load_data()
+orders, rfm, churn, is_demo = load_data()
 
 # ── Sidebar ─────────────────────────────────────────────────────────────────
 st.sidebar.title("🔎 Filters")
@@ -263,5 +271,87 @@ seg_table.columns = ["Segment","Customers","Avg Recency (days)",
                      "Avg Orders","Avg Revenue (£)","Total Revenue (£)"]
 st.dataframe(seg_table, use_container_width=True, hide_index=True)
 
+# ══════════════════════════════════════════════════════════════════════════
+# ROW 6 — CHURN PREDICTION (ML Model)
+# ══════════════════════════════════════════════════════════════════════════
 st.markdown("---")
-st.caption("Built with Streamlit · Dataset: Online Retail II (UCI) · RFM Segmentation")
+st.subheader("🤖 Churn Prediction (Machine Learning)")
+st.caption("Random Forest model trained on RFM features · Churn = customer hasn't purchased recently (r_score ≤ 2)")
+
+churn_data = churn if churn is not None else rfm
+
+if "churn_risk" in churn_data.columns:
+    col_a, col_b, col_c = st.columns(3)
+    high  = (churn_data["churn_risk"] == "High Risk").sum()
+    med   = (churn_data["churn_risk"] == "Medium Risk").sum()
+    low   = (churn_data["churn_risk"] == "Low Risk").sum()
+    col_a.metric("🔴 High Risk",   f"{high:,}",  f"{high/len(churn_data)*100:.1f}%")
+    col_b.metric("🟡 Medium Risk", f"{med:,}",   f"{med/len(churn_data)*100:.1f}%")
+    col_c.metric("🟢 Low Risk",    f"{low:,}",   f"{low/len(churn_data)*100:.1f}%")
+
+    col_d, col_e = st.columns(2)
+
+    with col_d:
+        risk_counts = churn_data["churn_risk"].value_counts().reset_index()
+        risk_counts.columns = ["risk", "customers"]
+        fig = px.pie(risk_counts, names="risk", values="customers", hole=0.4,
+                     color="risk",
+                     color_discrete_map={
+                         "High Risk":   "#e06c75",
+                         "Medium Risk": "#e5c07b",
+                         "Low Risk":    "#98c379",
+                     },
+                     title="Customer Churn Risk Distribution")
+        fig.update_layout(margin=dict(t=40, b=10))
+        st.plotly_chart(fig, use_container_width=True)
+
+    with col_e:
+        if "churn_probability" in churn_data.columns:
+            fig = px.histogram(churn_data, x="churn_probability", nbins=40,
+                               color_discrete_sequence=["#636EFA"],
+                               title="Churn Probability Distribution",
+                               labels={"churn_probability": "Churn Probability"})
+            fig.add_vline(x=0.5, line_dash="dash", line_color="red",
+                          annotation_text="Threshold (0.5)")
+            fig.update_layout(margin=dict(t=40, b=10))
+            st.plotly_chart(fig, use_container_width=True)
+
+    # Churn risk by segment
+    st.subheader("🔴 Churn Risk by Customer Segment")
+    if "segment" in churn_data.columns:
+        seg_churn = (
+            churn_data.groupby("segment")["churn_probability"]
+            .mean().mul(100).round(1).sort_values(ascending=False).reset_index()
+            .rename(columns={"churn_probability": "avg_churn_prob_pct"})
+        )
+        fig = px.bar(seg_churn, x="avg_churn_prob_pct", y="segment", orientation="h",
+                     color="avg_churn_prob_pct", color_continuous_scale="Reds",
+                     labels={"avg_churn_prob_pct": "Avg Churn Probability (%)", "segment": ""},
+                     title="Average Churn Probability by Segment")
+        fig.update_layout(margin=dict(t=40, b=10), yaxis=dict(autorange="reversed"),
+                          coloraxis_showscale=False)
+        st.plotly_chart(fig, use_container_width=True)
+
+    # High risk customer table
+    st.subheader("⚠️ High Risk Customers — Top 20")
+    high_risk = (
+        churn_data[churn_data["churn_risk"] == "High Risk"]
+        .sort_values("churn_probability", ascending=False)
+        .head(20)[["customer_id","recency","frequency","monetary",
+                   "segment","churn_probability","churn_risk"]]
+        .rename(columns={
+            "customer_id":        "Customer ID",
+            "recency":            "Recency (days)",
+            "frequency":          "Orders",
+            "monetary":           "Total Spend (£)",
+            "segment":            "Segment",
+            "churn_probability":  "Churn Probability",
+            "churn_risk":         "Risk Level",
+        })
+    )
+    st.dataframe(high_risk, use_container_width=True, hide_index=True)
+else:
+    st.info("Run `python scripts/03_churn_model.py` locally to generate churn predictions.")
+
+st.markdown("---")
+st.caption("Built with Streamlit · Dataset: Online Retail II (UCI) · RFM Segmentation · ML Churn Prediction")
