@@ -354,4 +354,61 @@ else:
     st.info("Run `python scripts/03_churn_model.py` locally to generate churn predictions.")
 
 st.markdown("---")
-st.caption("Built with Streamlit · Dataset: Online Retail II (UCI) · RFM Segmentation · ML Churn Prediction")
+
+# ══════════════════════════════════════════════════════════════════════════
+# ROW 7 — REVENUE FORECAST
+# ══════════════════════════════════════════════════════════════════════════
+st.subheader("📅 Revenue Forecast (Next 6 Months)")
+st.caption("Prophet time series model trained on monthly revenue data · 95% confidence interval shown")
+
+forecast_path = Path("data/clean/forecast.csv")
+if forecast_path.exists():
+    forecast_df = pd.read_csv(forecast_path, parse_dates=["ds"])
+    monthly_actual = (
+        orders.groupby(orders["invoicedate"].dt.to_period("M"))["total_price"]
+        .sum().reset_index()
+    )
+    monthly_actual["invoicedate"] = monthly_actual["invoicedate"].dt.to_timestamp()
+    monthly_actual.columns = ["ds", "actual"]
+
+    split_date = monthly_actual["ds"].max()
+    future_fc  = forecast_df[forecast_df["ds"] > split_date].copy()
+
+    col_f1, col_f2 = st.columns([2, 1])
+
+    with col_f1:
+        fig = px.line(monthly_actual, x="ds", y="actual",
+                      labels={"ds": "Month", "actual": "Revenue (£)"},
+                      title="Actual vs Forecast Revenue")
+        fig.data[0].name = "Actual"
+        fig.data[0].line.color = "#2C3E50"
+
+        fig.add_scatter(x=forecast_df["ds"], y=forecast_df["yhat"],
+                        mode="lines", name="Forecast",
+                        line=dict(color="#E74C3C", dash="dash"))
+        fig.add_scatter(x=forecast_df["ds"], y=forecast_df["yhat_upper"],
+                        mode="lines", name="Upper Bound",
+                        line=dict(width=0), showlegend=False)
+        fig.add_scatter(x=forecast_df["ds"], y=forecast_df["yhat_lower"],
+                        mode="lines", name="95% CI",
+                        fill="tonexty", fillcolor="rgba(231,76,60,0.15)",
+                        line=dict(width=0))
+        fig.add_vline(x=split_date, line_dash="dot", line_color="grey",
+                      annotation_text="Forecast Start")
+        fig.update_layout(margin=dict(t=40, b=10))
+        st.plotly_chart(fig, use_container_width=True)
+
+    with col_f2:
+        st.markdown("**6-Month Forecast**")
+        tbl = future_fc[["ds", "yhat", "yhat_lower", "yhat_upper"]].copy()
+        tbl.columns = ["Month", "Forecast (£)", "Low (£)", "High (£)"]
+        tbl["Month"]       = tbl["Month"].dt.strftime("%b %Y")
+        tbl["Forecast (£)"] = tbl["Forecast (£)"].round(0).astype(int).apply(lambda x: f"£{x:,}")
+        tbl["Low (£)"]     = tbl["Low (£)"].round(0).astype(int).apply(lambda x: f"£{x:,}")
+        tbl["High (£)"]    = tbl["High (£)"].round(0).astype(int).apply(lambda x: f"£{x:,}")
+        st.dataframe(tbl, use_container_width=True, hide_index=True)
+else:
+    st.info("Run `python scripts/04_forecast.py` locally to generate the revenue forecast.")
+
+st.markdown("---")
+st.caption("Built with Streamlit · Dataset: Online Retail II (UCI) · RFM Segmentation · ML Churn Prediction · Prophet Forecasting")
